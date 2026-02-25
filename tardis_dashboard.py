@@ -1,3 +1,4 @@
+import os
 import warnings
 import joblib
 import matplotlib.pyplot as plt
@@ -50,9 +51,38 @@ COLS_TO_SHOW = [
 @st.cache_data
 def load_data():
     try:
-        return pd.read_csv("cleaned_dataset.csv")
+        df = pd.read_csv("cleaned_dataset.csv")
+
+        numeric_cols = [
+            "duree_moyenne_du_trajet",
+            "nombre_de_circulations_prevues",
+            "nombre_de_trains_en_retard_a_larrivee",
+            "nombre_de_trains_annules",
+            "retard_moyen_de_tous_les_trains_a_larrivee",
+            "retard_moyen_de_tous_les_trains_au_depart",
+            "taux_ponctualite",
+            "prct_retard_pour_causes_externes",
+            "prct_retard_pour_cause_infrastructure",
+            "prct_retard_pour_cause_gestion_trafic",
+            "prct_retard_pour_cause_materiel_roulant",
+            "prct_retard_pour_cause_gestion_en_gare_et_reutilisation_de_materiel",
+            "prct_retard_pour_cause_prise_en_compte_voyageurs_affluence_gestions_psh_correspondances",
+        ]
+
+        for col in numeric_cols:
+            if col in df.columns:
+                df[col] = (
+                    df[col]
+                    .astype(str)
+                    .str.replace(",", ".", regex=False)
+                    .str.replace("%", "", regex=False)
+                )
+                df[col] = pd.to_numeric(df[col], errors="coerce")
+
+        return df
+
     except FileNotFoundError:
-        st.error("❌ Dataset not found. Please ensure cleaned_dataset.csv exists.")
+        st.error("Dataset not found. Please ensure cleaned_dataset.csv exists.")
         return None
 
 
@@ -64,7 +94,7 @@ def load_model_and_encoder():
         features = joblib.load("features.pkl")
         return model, encoder, features
     except FileNotFoundError as e:
-        st.warning(f"⚠️ Model files not found: {e}")
+        st.warning(f"Model files not found: {e}")
         return None, None, None
 
 
@@ -72,9 +102,7 @@ def calculate_summary_statistics(df):
     total_trains = df["nombre_de_circulations_prevues"].sum()
     delayed_trains = df["nombre_de_trains_en_retard_a_larrivee"].sum()
     punctuality_rate = (
-        (total_trains - delayed_trains) / total_trains * 100
-        if total_trains > 0
-        else 0
+        (total_trains - delayed_trains) / total_trains * 100 if total_trains > 0 else 0
     )
     return {
         "total_trips": len(df),
@@ -89,7 +117,10 @@ def plot_delay_distribution(df):
 
     axes[0].hist(
         df["retard_moyen_de_tous_les_trains_au_depart"].dropna(),
-        bins=30, color="#0066cc", alpha=0.7, edgecolor="black",
+        bins=30,
+        color="#0066cc",
+        alpha=0.7,
+        edgecolor="black",
     )
     axes[0].set_xlabel("Average Delay (minutes)")
     axes[0].set_ylabel("Frequency")
@@ -98,32 +129,15 @@ def plot_delay_distribution(df):
 
     axes[1].hist(
         df["retard_moyen_de_tous_les_trains_a_larrivee"].dropna(),
-        bins=30, color="#ff6b35", alpha=0.7, edgecolor="black",
+        bins=30,
+        color="#ff6b35",
+        alpha=0.7,
+        edgecolor="black",
     )
     axes[1].set_xlabel("Average Delay (minutes)")
     axes[1].set_ylabel("Frequency")
     axes[1].set_title("Distribution of Average Arrival Delays", fontweight="bold")
     axes[1].grid(axis="y", alpha=0.3)
-
-    plt.tight_layout()
-    return fig
-
-
-def plot_delays_by_station(df, top_n=8):
-    fig, ax = plt.subplots(figsize=(12, 6))
-
-    station_delays = (
-        df.groupby("gare_de_depart")["retard_moyen_de_tous_les_trains_au_depart"]
-        .mean()
-        .sort_values(ascending=True)
-        .tail(top_n)
-    )
-
-    station_delays.plot(kind="barh", color="#4CAF50", ax=ax, edgecolor="black")
-    ax.set_xlabel("Average Delay (minutes)")
-    ax.set_ylabel("Station")
-    ax.set_title(f"Top {top_n} Stations with Highest Average Delays", fontweight="bold")
-    ax.grid(axis="x", alpha=0.3)
 
     plt.tight_layout()
     return fig
@@ -143,7 +157,10 @@ def plot_delays_by_season(df):
         x_pos,
         season_delays["mean"],
         yerr=season_delays["std"],
-        color="#9C27B0", alpha=0.7, edgecolor="black", capsize=5,
+        color="#9C27B0",
+        alpha=0.7,
+        edgecolor="black",
+        capsize=5,
     )
     ax.set_xticks(x_pos)
     ax.set_xticklabels(season_delays["saison"])
@@ -156,128 +173,175 @@ def plot_delays_by_season(df):
     return fig
 
 
-def plot_cancellations_vs_delays(df):
-    fig, ax = plt.subplots(figsize=(12, 6))
-
-    monthly_data = (
-        df.groupby("date")
-        .agg({
-            "nombre_de_trains_annules": "sum",
-            "retard_moyen_de_tous_les_trains_au_depart": "mean",
-        })
-        .reset_index()
-    )
-
-    ax2 = ax.twinx()
-
-    ax.bar(
-        monthly_data.index,
-        monthly_data["nombre_de_trains_annules"],
-        color="#ff6b35", alpha=0.7, label="Cancelled Trains", edgecolor="black",
-    )
-    ax2.plot(
-        monthly_data.index,
-        monthly_data["retard_moyen_de_tous_les_trains_au_depart"],
-        color="#0066cc", marker="o", linewidth=2.5, markersize=6,
-        label="Avg Delay (Departure)",
-    )
-
-    ax.set_xlabel("Time Period")
-    ax.set_ylabel("Number of Cancelled Trains", color="#ff6b35")
-    ax2.set_ylabel("Average Delay (minutes)", color="#0066cc")
-    ax.set_title("Cancelled Trains vs Average Delays Over Time", fontweight="bold")
-    ax.grid(axis="y", alpha=0.3)
-
-    lines1, labels1 = ax.get_legend_handles_labels()
-    lines2, labels2 = ax2.get_legend_handles_labels()
-    ax.legend(lines1 + lines2, labels1 + labels2, loc="upper left")
-
-    plt.tight_layout()
-    return fig
-
-
 def create_prediction_interface(model, encoder, features):
     st.markdown("### 🔮 Predict Train Delay")
 
     if model is None or encoder is None:
-        st.error("❌ Model not loaded. Please ensure model files exist.")
+        st.error("Model not loaded. Please ensure model files exist.")
         return
 
     df_data = load_data()
 
-    CAT_COLS = ["gare_de_depart", "gare_darrivee", "service", "saison"]
+    departure_stations = sorted(
+        [s for s in df_data["gare_de_depart"].unique() if s != "0" and pd.notna(s)]
+    )
+    arrival_stations = sorted(
+        [s for s in df_data["gare_darrivee"].unique() if s != "0" and pd.notna(s)]
+    )
 
     col1, col2 = st.columns(2)
     with col1:
-        stations = sorted([s for s in df_data["gare_de_depart"].unique() if pd.notna(s)])
-        departure_station = st.selectbox("Departure Station", options=stations)
-        mois = st.slider("Month", min_value=1, max_value=12, value=6)
+        departure_station = st.selectbox(
+            "📍 Departure Station",
+            options=departure_stations,
+            help="Select your departure station",
+        )
     with col2:
-        arrival_station = st.selectbox("Arrival Station", options=stations)
-        saison = st.selectbox("Season", options=["Winter", "Spring", "Summer", "Autumn"])
+        arrival_station = st.selectbox(
+            "🚪 Arrival Station",
+            options=arrival_stations,
+            help="Select your arrival station",
+        )
 
     col3, col4 = st.columns(2)
     with col3:
-        duree_moy_trajet = st.number_input(
-            "Average Journey Duration (minutes)",
-            min_value=0.0, max_value=600.0, value=120.0, step=5.0,
-        )
+        travel_date = st.date_input("📅 Travel Date", help="When are you traveling?")
     with col4:
-        service_options = sorted(df_data["service"].dropna().astype(str).unique())
-        service = st.selectbox("Service Type", options=service_options)
-
-    col5, col6 = st.columns(2)
-    with col5:
-        nb_circulations = st.number_input(
-            "Number of Planned Circulations", min_value=1, max_value=1000, value=300
+        travel_hour = st.slider(
+            "🕐 Approximate Time",
+            min_value=0,
+            max_value=23,
+            value=12,
+            help="Around what time?",
         )
-    with col6:
-        annee = st.slider("Year", min_value=2018, max_value=2024, value=2023)
 
-    st.markdown("#### Contributing Causes (%)")
-    col7, col8, col9 = st.columns(3)
-    with col7:
-        prct_causes_externes = st.slider("External Causes", 0.0, 100.0, 25.0, 1.0)
-    with col8:
-        prct_infrastructure = st.slider("Infrastructure Issues", 0.0, 100.0, 25.0, 1.0)
-    with col9:
-        prct_gestion_trafic = st.slider("Traffic Management", 0.0, 100.0, 25.0, 1.0)
-
-    col10, col11 = st.columns(2)
-    with col10:
-        prct_materiel_roulant = st.slider("Rolling Stock Issues", 0.0, 100.0, 15.0, 1.0)
-    with col11:
-        prct_gestion_gare = st.slider("Station Management", 0.0, 100.0, 10.0, 1.0)
-
-    prct_voyageurs = st.slider("Passenger-Related Issues", 0.0, 100.0, 5.0, 1.0)
+    month = travel_date.month
+    year = travel_date.year
+    season_map = {
+        1: "Winter",
+        2: "Winter",
+        3: "Spring",
+        4: "Spring",
+        5: "Spring",
+        6: "Summer",
+        7: "Summer",
+        8: "Summer",
+        9: "Autumn",
+        10: "Autumn",
+        11: "Autumn",
+        12: "Winter",
+    }
+    season = season_map[month]
 
     if st.button("🚄 Predict Delay", use_container_width=True):
         try:
-            input_data = pd.DataFrame([{
-                "gare_de_depart": departure_station,
-                "gare_darrivee": arrival_station,
-                "service": service,
-                "mois": mois,
-                "annee": annee,
-                "saison": saison,
-                "duree_moyenne_du_trajet": duree_moy_trajet,
-                "nombre_de_circulations_prevues": nb_circulations,
-                "prct_retard_pour_causes_externes": prct_causes_externes,
-                "prct_retard_pour_cause_infrastructure": prct_infrastructure,
-                "prct_retard_pour_cause_gestion_trafic": prct_gestion_trafic,
-                "prct_retard_pour_cause_materiel_roulant": prct_materiel_roulant,
-                "prct_retard_pour_cause_gestion_en_gare_et_reutilisation_de_materiel": prct_gestion_gare,
-                "prct_retard_pour_cause_prise_en_compte_voyageurs_affluence_gestions_psh_correspondances": prct_voyageurs,
-            }])
+            route_data = df_data[
+                (df_data["gare_de_depart"] == departure_station)
+                & (df_data["gare_darrivee"] == arrival_station)
+            ]
 
-            # Encoder les colonnes catégorielles avec l'OrdinalEncoder
-            input_data[CAT_COLS] = encoder.transform(input_data[CAT_COLS].astype(str))
-            # S'assurer que les colonnes sont dans le bon ordre
-            predicted_delay = model.predict(input_data[features])[0]
+            if len(route_data) == 0:
+                st.warning("⚠️ No data available for this route. Try another one.")
+                return
+
+            avg_duration = (
+                float(route_data["duree_moyenne_du_trajet"].mean())
+                if len(route_data) > 0
+                else 0.0
+            )
+            avg_circulations = (
+                float(route_data["nombre_de_circulations_prevues"].mean())
+                if len(route_data) > 0
+                else 0.0
+            )
+            avg_infrastructure = (
+                float(route_data["prct_retard_pour_cause_infrastructure"].mean())
+                if len(route_data) > 0
+                else 0.0
+            )
+            avg_traffic = (
+                float(route_data["prct_retard_pour_cause_gestion_trafic"].mean())
+                if len(route_data) > 0
+                else 0.0
+            )
+            avg_external = (
+                float(route_data["prct_retard_pour_causes_externes"].mean())
+                if len(route_data) > 0
+                else 0.0
+            )
+            avg_rolling_stock = (
+                float(route_data["prct_retard_pour_cause_materiel_roulant"].mean())
+                if len(route_data) > 0
+                else 0.0
+            )
+            avg_station_mgmt = (
+                float(
+                    route_data[
+                        "prct_retard_pour_cause_gestion_en_gare_et_reutilisation_de_materiel"
+                    ].mean()
+                )
+                if len(route_data) > 0
+                else 0.0
+            )
+            avg_passengers = (
+                float(
+                    route_data[
+                        "prct_retard_pour_cause_prise_en_compte_voyageurs_affluence_gestions_psh_correspondances"
+                    ].mean()
+                )
+                if len(route_data) > 0
+                else 0.0
+            )
+
+            service = (
+                route_data["service"].mode()[0] if len(route_data) > 0 else "National"
+            )
+
+            input_data = pd.DataFrame(
+                [
+                    {
+                        "gare_de_depart": departure_station,
+                        "gare_darrivee": arrival_station,
+                        "service": service,
+                        "mois": month,
+                        "annee": year,
+                        "saison": season,
+                        "duree_moyenne_du_trajet": avg_duration,
+                        "nombre_de_circulations_prevues": avg_circulations,
+                        "prct_retard_pour_causes_externes": avg_external,
+                        "prct_retard_pour_cause_infrastructure": avg_infrastructure,
+                        "prct_retard_pour_cause_gestion_trafic": avg_traffic,
+                        "prct_retard_pour_cause_materiel_roulant": avg_rolling_stock,
+                        "prct_retard_pour_cause_gestion_en_gare_et_reutilisation_de_materiel": avg_station_mgmt,
+                        "prct_retard_pour_cause_prise_en_compte_voyageurs_affluence_gestions_psh_correspondances": avg_passengers,
+                    }
+                ]
+            )
+
+            CAT_COLS = ["gare_de_depart", "gare_darrivee", "service", "saison"]
+            cat_data = input_data[CAT_COLS].copy()
+
+            try:
+                encoded_values = encoder.transform(cat_data)
+                for i, col in enumerate(CAT_COLS):
+                    input_data[col] = encoded_values[0][i]
+            except Exception as e:
+                st.error(f"Error encoding: {str(e)}")
+                return
+
+            input_data = input_data[features]
+
+            predicted_delay = model.predict(input_data)[0]
+            predicted_delay = float(predicted_delay)
+            predicted_delay = max(0, predicted_delay)
+
+            st.markdown("<div class='prediction-box'>", unsafe_allow_html=True)
 
             col_pred1, col_pred2 = st.columns(2)
+
             with col_pred1:
-                st.metric(label="🕐 Predicted Delay", value=f"{predicted_delay:.1f} min")
+                st.metric(label="⏱️ Predicted Delay", value=f"{predicted_delay:.1f} min")
+
             with col_pred2:
                 if predicted_delay < 5:
                     status = "🟢 On Time"
@@ -287,10 +351,23 @@ def create_prediction_interface(model, encoder, features):
                     status = "🟠 Moderate Delay"
                 else:
                     status = "🔴 Major Delay"
+
                 st.metric(label="Status", value=status)
 
+            st.markdown("</div>", unsafe_allow_html=True)
+
+            st.markdown("---")
+            if predicted_delay > 10:
+                st.info(
+                    f"💡 **Tip**: Arrive {int(predicted_delay + 5)} minutes before departure time"
+                )
+            else:
+                st.success(f"You should arrive on time!")
+
         except Exception as e:
-            st.error(f"❌ Prediction failed: {str(e)}")
+            import traceback
+
+            st.error(traceback.format_exc())
 
 
 def main():
@@ -321,7 +398,9 @@ def main():
         with col1:
             st.metric("📍 Total Train Journeys", f"{stats['total_trips']:,}")
         with col2:
-            st.metric("⏱️ Avg Departure Delay", f"{stats['avg_delay_departure']:.2f} min")
+            st.metric(
+                "⏱️ Avg Departure Delay", f"{stats['avg_delay_departure']:.2f} min"
+            )
         with col3:
             st.metric("⏱️ Avg Arrival Delay", f"{stats['avg_delay_arrival']:.2f} min")
         with col4:
@@ -339,11 +418,21 @@ def main():
 
         col_viz3, col_viz4 = st.columns(2)
         with col_viz3:
-            st.markdown("### Delays by Station")
-            st.pyplot(plot_delays_by_station(df))
+            st.markdown("### Feature Importance")
+            if os.path.exists("viz_feature_importance.png"):
+                st.image("viz_feature_importance.png")
+            else:
+                st.warning(
+                    "⚠️ viz_feature_importance.png not found — run tardis_eda.ipynb first."
+                )
         with col_viz4:
-            st.markdown("### Trend Analysis")
-            st.pyplot(plot_cancellations_vs_delays(df))
+            st.markdown("### Trends Over Time")
+            if os.path.exists("viz_trends_over_time.png"):
+                st.image("viz_trends_over_time.png")
+            else:
+                st.warning(
+                    "⚠️ viz_trends_over_time.png not found — run tardis_eda.ipynb first."
+                )
 
     elif page == "🔮 Prediction":
         st.markdown("## Predict Train Delays")
@@ -354,8 +443,13 @@ def main():
 
         col_filter1, col_filter2 = st.columns(2)
         with col_filter1:
-            station_options = ["All"] + sorted(df["gare_de_depart"].dropna().unique().tolist())
-            station_filter = st.selectbox("Filter by Departure Station", options=station_options)
+            all_stations = sorted(
+                [s for s in df["gare_de_depart"].unique() if s != "0" and pd.notna(s)]
+            )
+            station_options = ["All"] + all_stations
+            station_filter = st.selectbox(
+                "Filter by Departure Station", options=station_options
+            )
         with col_filter2:
             season_options = ["All"] + sorted(df["saison"].dropna().unique().tolist())
             season_filter = st.selectbox("Filter by Season", options=season_options)
