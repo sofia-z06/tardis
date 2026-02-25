@@ -1,5 +1,4 @@
 import warnings
-
 import joblib
 import matplotlib.pyplot as plt
 import numpy as np
@@ -271,7 +270,9 @@ def create_prediction_interface(model, encoder, features):
                 "prct_retard_pour_cause_prise_en_compte_voyageurs_affluence_gestions_psh_correspondances": prct_voyageurs,
             }])
 
+            # Encoder les colonnes catégorielles avec l'OrdinalEncoder
             input_data[CAT_COLS] = encoder.transform(input_data[CAT_COLS].astype(str))
+            # S'assurer que les colonnes sont dans le bon ordre
             predicted_delay = model.predict(input_data[features])[0]
 
             col_pred1, col_pred2 = st.columns(2)
@@ -353,13 +354,7 @@ def main():
 
         col_filter1, col_filter2 = st.columns(2)
         with col_filter1:
-            top_stations = (
-                df["gare_de_depart"]
-                .value_counts()
-                .head(10)
-                .index.tolist()
-            )
-            station_options = ["All"] + sorted(top_stations)
+            station_options = ["All"] + sorted(df["gare_de_depart"].dropna().unique().tolist())
             station_filter = st.selectbox("Filter by Departure Station", options=station_options)
         with col_filter2:
             season_options = ["All"] + sorted(df["saison"].dropna().unique().tolist())
@@ -375,7 +370,7 @@ def main():
         rows_to_show = st.slider(
             "Number of rows to display",
             min_value=10,
-            max_value=max_rows,
+            max_value=max(max_rows, 11),
             value=min(100, max_rows),
             step=10,
         )
