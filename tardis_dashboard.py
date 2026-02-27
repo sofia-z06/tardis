@@ -391,7 +391,7 @@ def main():
     if page == "📈 Dashboard":
         st.markdown("## Overview & Analytics")
 
-        st.markdown("### 📊 Summary Statistics")
+        st.markdown("###  Summary Statistics")
         stats = calculate_summary_statistics(df)
 
         col1, col2, col3, col4 = st.columns(4)
@@ -435,7 +435,6 @@ def main():
                 )
 
     elif page == "🔮 Prediction":
-        st.markdown("## Predict Train Delays")
         create_prediction_interface(model, encoder, features)
 
     elif page == "📋 Data Explorer":
